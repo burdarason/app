@@ -22,12 +22,21 @@
   #off[hidden]{display:none}
   #off img{width:96px;margin-bottom:18px}
   #off b{display:block;font-size:22px;color:#0A1C3F;margin-bottom:8px}
+  #pa{position:fixed;inset:0;z-index:4;display:flex;align-items:flex-end;justify-content:center;background:rgba(10,28,63,.55);font:500 16px/1.45 system-ui,sans-serif}
+  #pa[hidden]{display:none}
+  #pa div{width:100%;max-width:480px;box-sizing:border-box;background:#fff;border-radius:22px 22px 0 0;padding:26px 22px calc(22px + env(safe-area-inset-bottom));text-align:center;color:#67708A}
+  #pa img{width:64px;margin-bottom:10px}
+  #pa b{display:block;font-size:20px;color:#0A1C3F;margin-bottom:6px}
+  #pa button{display:block;width:100%;margin-top:12px;padding:15px;border:0;border-radius:14px;font:800 16px system-ui,sans-serif}
+  #pa-yes{background:#F25A0A;color:#fff}
+  #pa-no{background:#ECEFF5;color:#0A1C3F}
   #off button{margin-top:22px;padding:14px 26px;border:0;border-radius:14px;background:#F25A0A;color:#fff;font:800 16px system-ui,sans-serif}
 </style>
 </head>
 <body>
 <div id="splash"><img src="icon-512.png" alt="Бурда Расон"><span id="msg">Бурда Расон</span></div>
 <div id="off" hidden><img src="icon-192.png" alt=""><b>Нет интернета</b>Увы, без интернета приложение не работает.<br>Включите мобильный интернет или Wi‑Fi — приложение откроется само.<button id="retry">Проверить снова</button></div>
+<div id="pa" hidden><div><img src="icon-192.png" alt=""><b>Включить уведомления?</b>Телефон будет сообщать о заказах сверху экрана, даже когда приложение закрыто.<br>Дальше телефон спросит — нажмите «Разрешить».<button id="pa-yes">Включить</button><button id="pa-no">Не сейчас</button></div></div>
 <iframe id="app" title="Бурда Расон" allow="clipboard-write"></iframe>
 <script>
   // ↓↓↓ ВСТАВЬТЕ СЮДА ССЫЛКУ ВЕБ-ПРИЛОЖЕНИЯ (заканчивается на /exec) ↓↓↓
@@ -59,7 +68,50 @@
   setInterval(() => { if (!off.hidden) start() }, 8000); // интернет появился — открываем сами
   setTimeout(() => { if (!ready) start() }, 30000);     // долго не открывается — проверяем ещё раз
   start();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  const swReg = 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js').catch(() => null) : Promise.resolve(null);
+
+  // ===== Уведомления. Приложение (внутри окна Google) просит — оболочка спрашивает разрешение и получает адрес телефона в Firebase.
+  const FB_VER = '10.12.2';
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  let appWin = null, appOrigin = '', cfg = null, fbP = null;
+  const fromApp = e => /^https:\/\/[\w-]+\.googleusercontent\.com$/.test(e.origin) || e.origin === 'https://script.google.com';
+  const say = m => { if (appWin) try { appWin.postMessage(Object.assign({ br: 'shell' }, m), appOrigin || '*') } catch (x) { } };
+  const perm = () => 'Notification' in window ? Notification.permission : 'unsupported';
+  const state = extra => Object.assign({ do: 'push', supported: pushOk() && !!cfg, configured: !!cfg, perm: perm(), ios, standalone }, extra || {});
+  function js(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Не загрузилось: проверьте интернет')); document.head.appendChild(s) }) }
+  function fb() {
+    if (!fbP) fbP = js('https://www.gstatic.com/firebasejs/' + FB_VER + '/firebase-app-compat.js')
+      .then(() => js('https://www.gstatic.com/firebasejs/' + FB_VER + '/firebase-messaging-compat.js'))
+      .then(() => { const c = Object.assign({}, cfg); delete c.vapidKey; if (!firebase.apps.length) firebase.initializeApp(c); return firebase.messaging() });
+    fbP.catch(() => { fbP = null });
+    return fbP;
+  }
+  async function token() {
+    const reg = await swReg; if (!reg) throw new Error('Не удалось подготовить уведомления');
+    const m = await fb();
+    return m.getToken({ vapidKey: cfg.vapidKey, serviceWorkerRegistration: await navigator.serviceWorker.ready });
+  }
+  async function report() {
+    if (!(pushOk() && cfg) || perm() !== 'granted') return say(state());
+    try { say(state({ token: await token() })) } catch (x) { say(state({ err: 'Уведомления: ' + (x && x.message || x) })) }
+  }
+  addEventListener('message', e => {
+    const d = e.data; if (!d || d.br !== 'app' || !fromApp(e)) return;
+    appWin = e.source; appOrigin = e.origin;
+    if (d.fcm && d.fcm.apiKey && d.fcm.vapidKey) cfg = d.fcm;
+    if (d.do === 'hello') report();
+    if (d.do === 'ask') { if (!(pushOk() && cfg)) return say(state()); document.getElementById('pa').hidden = false }
+  });
+  document.getElementById('pa-no').onclick = () => { document.getElementById('pa').hidden = true; say(state()) };
+  document.getElementById('pa-yes').onclick = () => {
+    document.getElementById('pa').hidden = true;
+    // спрашиваем сразу в нажатии — иначе iPhone не покажет окно разрешения
+    Promise.resolve(Notification.requestPermission()).then(report, x => say(state({ err: String(x && x.message || x) })));
+  };
+  // уведомление пришло, а приложение открыто — обновить заказы
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.do === 'refresh') say({ do: 'refresh' }) });
 </script>
 </body>
 </html>
