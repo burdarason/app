@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0A1C3F">
+<title>Бурда Расон</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Бурда Расон">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+  html,body{margin:0;height:100%;background:#F2F4F9;overflow:hidden}
+  iframe{position:fixed;inset:0;border:0;width:100%;height:100%;display:block}
+  #splash{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#fff;transition:opacity .45s;font:600 14px system-ui,sans-serif;color:#67708A}
+  #splash img{width:120px;animation:p 1.2s ease-in-out infinite}
+  #splash.hide{opacity:0;pointer-events:none}
+  @keyframes p{50%{transform:scale(.94);opacity:.7}}
+  #off{position:fixed;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 32px;background:#fff;font:500 16px/1.45 system-ui,sans-serif;color:#67708A}
+  #off[hidden]{display:none}
+  #off img{width:96px;margin-bottom:18px}
+  #off b{display:block;font-size:22px;color:#0A1C3F;margin-bottom:8px}
+  #off button{margin-top:22px;padding:14px 26px;border:0;border-radius:14px;background:#F25A0A;color:#fff;font:800 16px system-ui,sans-serif}
+</style>
+</head>
+<body>
+<div id="splash"><img src="icon-512.png" alt="Бурда Расон"><span id="msg">Бурда Расон</span></div>
+<div id="off" hidden><img src="icon-192.png" alt=""><b>Нет интернета</b>Увы, без интернета приложение не работает.<br>Включите мобильный интернет или Wi‑Fi — приложение откроется само.<button id="retry">Проверить снова</button></div>
+<iframe id="app" title="Бурда Расон" allow="clipboard-write"></iframe>
+<script>
+  // ↓↓↓ ВСТАВЬТЕ СЮДА ССЫЛКУ ВЕБ-ПРИЛОЖЕНИЯ (заканчивается на /exec) ↓↓↓
+  const APP_URL = 'https://script.google.com/macros/s/AKfycbwE0X3E-Lk0UbGsNPU4vL3F40I4qBxVhRehaA4rQ-VcbLQJT90xxxox1_bS24LIu4p6sQ/exec';
+  // ↑↑↑ ничего больше менять не нужно ↑↑↑
+
+  const f = document.getElementById('app'), sp = document.getElementById('splash'), off = document.getElementById('off');
+  let ready = false; // приложение само сообщает, что открылось
+  f.onload = () => setTimeout(() => sp.classList.add('hide'), 300);
+  addEventListener('message', e => { if (e.data === 'br-ready') { ready = true; sp.classList.add('hide') } });
+  if (!/^https:\/\/script\.google\.com\/.+\/exec/.test(APP_URL)) {
+    document.getElementById('msg').textContent = 'Приложение ещё не подключено. Вставьте ссылку /exec в файл index.html.';
+    throw new Error('нет ссылки');
+  }
+  // есть ли интернет на самом деле (а не только значок сети)
+  async function hasNet() {
+    if (!navigator.onLine) return false;
+    try { const c = new AbortController(), t = setTimeout(() => c.abort(), 7000); await fetch('https://www.google.com/generate_204', { mode: 'no-cors', cache: 'no-store', signal: c.signal }); clearTimeout(t); return true }
+    catch (e) { return false }
+  }
+  async function start() {
+    if (!await hasNet()) { off.hidden = false; sp.classList.add('hide'); return }
+    off.hidden = true;
+    if (!ready) { sp.classList.remove('hide'); f.src = APP_URL + (f.src ? '?r=' + Date.now() : '') }
+  }
+  addEventListener('offline', () => { off.hidden = false });
+  addEventListener('online', start);
+  document.getElementById('retry').onclick = start;
+  setInterval(() => { if (!off.hidden) start() }, 8000); // интернет появился — открываем сами
+  setTimeout(() => { if (!ready) start() }, 30000);     // долго не открывается — проверяем ещё раз
+  start();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
