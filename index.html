@@ -19,7 +19,10 @@
   #splash.hide{opacity:0;pointer-events:none}
   @keyframes p{50%{transform:scale(.94);opacity:.7}}
   #off{position:fixed;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 32px;background:#fff;font:500 16px/1.45 system-ui,sans-serif;color:#67708A}
-  #off[hidden]{display:none}
+  #off[hidden],#help[hidden]{display:none}
+  #help{position:fixed;inset:0;z-index:3;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 32px;box-sizing:border-box;background:#fff;font:500 16px/1.45 system-ui,sans-serif;color:#67708A}
+  #help img{width:80px;margin-bottom:14px}#help b{font-size:22px;color:#0A1C3F;margin-bottom:8px}#help ol{text-align:left;margin:14px 0 0;padding-left:22px}
+  #help button,#help a{width:100%;max-width:320px;box-sizing:border-box;margin-top:14px;padding:14px;border:0;border-radius:14px;background:#F25A0A;color:#fff;font:800 16px system-ui,sans-serif;text-decoration:none}#help a{background:#ECEFF5;color:#0A1C3F}
   #off img{width:96px;margin-bottom:18px}
   #off b{display:block;font-size:22px;color:#0A1C3F;margin-bottom:8px}
   #pa{position:fixed;inset:0;z-index:4;display:flex;align-items:flex-end;justify-content:center;background:rgba(10,28,63,.55);font:500 16px/1.45 system-ui,sans-serif}
@@ -36,17 +39,43 @@
 <body>
 <div id="splash"><img src="icon-512.png" alt="Бурда Расон"><span id="msg">Бурда Расон</span></div>
 <div id="off" hidden><img src="icon-192.png" alt=""><b>Нет интернета</b>Увы, без интернета приложение не работает.<br>Включите мобильный интернет или Wi‑Fi — приложение откроется само.<button id="retry">Проверить снова</button></div>
+<div id="help" hidden><img src="icon-192.png" alt=""><b>Не открывается</b>Google не отвечает на этом телефоне.<ol><li>Нажмите «Попробовать ещё раз».</li><li>Смените сеть: Wi‑Fi или мобильный интернет.</li><li>Выключите VPN, если он включён.</li><li>Обновите браузер Chrome или Safari.</li></ol><button id="again">Попробовать ещё раз</button><a id="direct" target="_blank" rel="noopener">Открыть напрямую</a></div>
 <div id="pa" hidden><div><img src="icon-192.png" alt=""><b>Включить уведомления?</b>Телефон будет сообщать о заказах сверху экрана, даже когда приложение закрыто.<br>Дальше телефон спросит — нажмите «Разрешить».<button id="pa-yes">Включить</button><button id="pa-no">Не сейчас</button></div></div>
-<iframe id="app" title="Бурда Расон" allow="clipboard-write"></iframe>
 <script>
   // ↓↓↓ ВСТАВЬТЕ СЮДА ССЫЛКУ ВЕБ-ПРИЛОЖЕНИЯ (заканчивается на /exec) ↓↓↓
   const APP_URL = 'https://script.google.com/macros/s/AKfycbwE0X3E-Lk0UbGsNPU4vL3F40I4qBxVhRehaA4rQ-VcbLQJT90xxxox1_bS24LIu4p6sQ/exec';
   // ↑↑↑ ничего больше менять не нужно ↑↑↑
 
-  const f = document.getElementById('app'), sp = document.getElementById('splash'), off = document.getElementById('off');
-  let ready = false; // приложение само сообщает, что открылось
-  f.onload = () => setTimeout(() => sp.classList.add('hide'), 300);
-  addEventListener('message', e => { if (e.data === 'br-ready') { ready = true; sp.classList.add('hide') } });
+  const sp = document.getElementById('splash'), off = document.getElementById('off'), help = document.getElementById('help'), msg = document.getElementById('msg');
+  const mem = { get: k => { try { return localStorage.getItem(k) || '' } catch (e) { return '' } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k) } catch (e) { } } };
+  let ready = false; // приложение само сообщает, что открылось; до этого заставку не убираем — белого экрана не будет
+  // Окна с приложением. Обычное — a. Если Google показал ошибку (например, в телефоне два аккаунта Google), рядом открываем «чистое» — без аккаунтов Google.
+  const CLEAN = 'credentialless' in HTMLIFrameElement.prototype;
+  let wins = [], timers = [], live = null;
+  function open(clean) {
+    const f = document.createElement('iframe');
+    f.title = 'Бурда Расон'; f.allow = 'clipboard-write';
+    if (clean) f.credentialless = true;
+    f.src = APP_URL + (wins.length ? '?r=' + Date.now() : '');
+    document.body.appendChild(f); wins.push({ f, clean });
+    return f;
+  }
+  // из какого нашего окна пришло сообщение (чужие страницы не слушаем)
+  function winOf(src) {
+    let w = src;
+    try { for (let i = 0; w && i < 8; i++) { const x = wins.find(v => v.f.contentWindow === w); if (x) return x; if (w.parent === w) break; w = w.parent } } catch (e) { }
+    return null;
+  }
+  addEventListener('message', e => {
+    if (e.data !== 'br-ready') return;
+    const x = winOf(e.source); if (!x || (live && live !== x)) return;
+    if (!live) {
+      live = x; ready = true; timers.forEach(clearTimeout);
+      wins.filter(v => v !== x).forEach(v => v.f.remove()); wins = [x];
+      help.hidden = true; mem.set('br_clean', x.clean ? '1' : '');
+    }
+    sp.classList.add('hide');
+  });
   if (!/^https:\/\/script\.google\.com\/.+\/exec/.test(APP_URL)) {
     document.getElementById('msg').textContent = 'Приложение ещё не подключено. Вставьте ссылку /exec в файл index.html.';
     throw new Error('нет ссылки');
@@ -58,15 +87,31 @@
     catch (e) { return false }
   }
   async function start() {
-    if (!await hasNet()) { off.hidden = false; sp.classList.add('hide'); return }
+    if (!await hasNet()) { off.hidden = false; return }
     off.hidden = true;
-    if (!ready) { sp.classList.remove('hide'); f.src = APP_URL + (f.src ? '?r=' + Date.now() : '') }
+    if (!ready && !wins.length) launch();
   }
+  function launch() {
+    timers.forEach(clearTimeout);
+    const T = (ms, fn) => timers.push(setTimeout(() => { if (!ready) fn() }, ms));
+    const first = CLEAN && mem.get('br_clean') === '1';
+    msg.textContent = 'Открываю…';
+    let second = false;
+    const next = () => { if (!second) { second = true; open(CLEAN && !first) } };
+    const f = open(first);
+    // страница загрузилась, а приложения нет — это страница ошибки Google: пробуем второе окно
+    f.onload = () => T(15000, next);
+    T(8000, () => { msg.textContent = 'Google отвечает медленно, подождите…' });
+    T(35000, next);
+    T(70000, () => { help.hidden = false });
+  }
+  function again() { wins.forEach(v => v.f.remove()); wins = []; help.hidden = true; start() }
+  document.getElementById('again').onclick = again;
+  document.getElementById('direct').href = APP_URL;
   addEventListener('offline', () => { off.hidden = false });
   addEventListener('online', start);
   document.getElementById('retry').onclick = start;
   setInterval(() => { if (!off.hidden) start() }, 8000); // интернет появился — открываем сами
-  setTimeout(() => { if (!ready) start() }, 30000);     // долго не открывается — проверяем ещё раз
   start();
   const swReg = 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js').catch(() => null) : Promise.resolve(null);
 
@@ -99,6 +144,10 @@
   }
   addEventListener('message', e => {
     const d = e.data; if (!d || d.br !== 'app' || !fromApp(e)) return;
+    const own = winOf(e.source); if (!own) return; // только наше приложение
+    // «чистое» окно само ничего не помнит — вход помнит эта страница на этом телефоне
+    if (d.do === 'pin') { if (own.clean) mem.set('br_pin', /^\d{4,8}$/.test(d.pin || '') ? d.pin : ''); return }
+    if (d.do === 'pin?') { const p = own.clean && mem.get('br_pin'); if (p) e.source.postMessage({ br: 'shell', do: 'pin', pin: p }, e.origin); return }
     appWin = e.source; appOrigin = e.origin;
     if (d.fcm && d.fcm.apiKey && d.fcm.vapidKey) cfg = d.fcm;
     if (d.do === 'hello') report();
